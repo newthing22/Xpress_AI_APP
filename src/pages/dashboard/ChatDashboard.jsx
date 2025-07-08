@@ -26,14 +26,19 @@ import {
   ModalFooter,
   Spinner,
   Center,
+  useToast,
 } from "@chakra-ui/react";
 import { FiMenu, FiShare2, FiSearch, FiPaperclip } from "react-icons/fi";
-import { useState, useEffect, useRef } from "react";
+import React, { useState, useEffect, useRef } from "react";
 import { Link } from "react-router-dom";
 import CustomButton from "../../components/CustomButton";
 import VideoIcon from "../../components/assets/icons/VideoIcon";
+import useUserStore from "../../hooks/storage/userStore";
+import { useMutation } from "@tanstack/react-query";
+import { createChat } from "../../store/user/api";
+import { ChatBubble } from "../../components/ChatBubble";
 
-export default function ChatDashboard({user}) {
+export default function ChatDashboard() {
   const { isOpen, onOpen, onClose } = useDisclosure(); // sidebar
   const {
     isOpen: isProfileOpen,
@@ -43,8 +48,12 @@ export default function ChatDashboard({user}) {
 
   const [message, setMessage] = useState("");
   const [messages, setMessages] = useState([]);
-  const [isTyping, setIsTyping] = useState(false);
+  // const [isTyping, setIsTyping] = useState(false);
   const messagesEndRef = useRef();
+  const { user:userData } = useUserStore((state) => state);
+  const { user } = userData;
+  const toast = useToast();
+
 
   const bg = useColorModeValue("gray.50", "gray.900");
   const inputBg = useColorModeValue("white", "gray.800");
@@ -57,31 +66,42 @@ export default function ChatDashboard({user}) {
 
   useEffect(() => {
     scrollToBottom();
-  }, [messages, isTyping]);
+  }, [messages]);
 
-  const handleSend = () => {
+
+  const{ mutate:submitCreateChat, isLoading } = useMutation(createChat,{
+    onSuccess: (response) => {
+     //update the messages array
+    setMessages((prev) => [...prev, response?.data]);
+    setMessage("");
+    },
+    onError: () => {
+       toast({
+        title: "Failed to send message, Please try again",
+        status: "error",
+        duration: 3000,
+        isClosable: true,
+      });
+    },
+  })
+
+
+    const handleSend = () => {
     if (!message.trim()) return;
 
     const newMessage = {
-      id: Date.now(),
-      sender: "user",
-      content: message,
+      new_chat:true,
+      chat_id:"",
+      prompt_in:message,
+      sender:"user"
     };
 
-    setMessages((prev) => [...prev, newMessage]);
+
+    setMessages((prev) => [...prev, newMessage, ]);
     setMessage("");
 
-    // Simulate typing effect
-    setIsTyping(true);
-    setTimeout(() => {
-      const reply = {
-        id: Date.now() + 1,
-        sender: "bot",
-        content: "This is a simulated response. How can I help you further?",
-      };
-      setMessages((prev) => [...prev, reply]);
-      setIsTyping(false);
-    }, 1500);
+    //update the messages array
+   submitCreateChat(newMessage)
   };
 
   return (
@@ -125,45 +145,47 @@ export default function ChatDashboard({user}) {
           </Text>
         </Center>
       ) : (
-        <Box flex="1" px={[4, 6]} py={4} overflowY="auto">
-          <VStack align="stretch" spacing={4}>
-            {messages.map((msg) => (
-              <Flex
-                key={msg.id}
-                justify={msg.sender === "user" ? "flex-end" : "flex-start"}
-              >
-                <Box
-                  bg={msg.sender === "user" ? "blue.500" : inputBg}
-                  color={msg.sender === "user" ? "white" : textColor}
-                  px={4}
-                  py={2}
-                  borderRadius="lg"
-                  maxW="70%"
-                  boxShadow="sm"
-                >
-                  {msg.content}
-                </Box>
-              </Flex>
-            ))}
-            {isTyping && (
-              <Box
-                bg={inputBg}
-                px={4}
-                py={2}
-                borderRadius="lg"
-                boxShadow="sm"
-                color={textColor}
-                maxW="fit-content"
-              >
-                <HStack>
-                  <Spinner size="sm" />
-                  <Text fontSize="sm">Typing...</Text>
-                </HStack>
-              </Box>
-            )}
-            <div ref={messagesEndRef} />
-          </VStack>
-        </Box>
+      <Box flex="1" px={[4, 6]} py={4} overflowY="auto">
+      <VStack align="stretch" spacing={4}>
+        {messages.map((msg, id) => {
+  const isUser = msg.sender === "user";
+  const content = isUser ? msg.prompt_in : msg.prompt_output;
+
+  // Don't render if there's no content
+  if (!content) return null;
+
+  return (
+    <ChatBubble
+      key={id}
+      sender={msg.sender}
+      content={content}
+      inputBg={inputBg}
+      textColor={textColor}
+    />
+  );
+})}
+
+    {isLoading && (
+      <Box
+        bg={inputBg}
+        px={4}
+        py={2}
+        borderRadius="lg"
+        boxShadow="sm"
+        color={textColor}
+        maxW="fit-content"
+      >
+        <HStack>
+          <Spinner size="sm" />
+          <Text fontSize="sm">sending...</Text>
+        </HStack>
+      </Box>
+    )}
+
+    <div ref={messagesEndRef} />
+  </VStack>
+</Box>
+
       )}
 
       {/* Message Input Only if Chat Started */}
